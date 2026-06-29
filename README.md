@@ -194,5 +194,56 @@ Ensure that your code handles exceptions gracefully and that your logic is robus
 
 ---
 
+## My Approach & System Architecture
+
+### Core Idea: Source-Aware Surgical Rectification
+
+The system treats rectification as a **diff-and-patch** problem rather than a rewrite. Instead of asking the LLM to "improve" the article, it explicitly provides both the ground-truth source and the AI-generated article, then instructs the model to act as a surgeon: excise only the factual errors and stitch in the correct values without touching surrounding prose.
+
+### Architecture
+
+```
+rectifier.py          — Entry point and batch orchestration
+rectification_system.py — Core rectification logic (prompt + LLM call)
+article_mapping.json  — Maps each article_id to its source, AI, and output file paths
+```
+
+**Flow for each article:**
+
+```
+article_id
+    │
+    ├─► Load AI-generated article   (ai_generated_articles/article_XXX.txt)
+    ├─► Load source article         (source_articles/...)
+    │
+    ├─► Build source-aware prompt
+    │       - Ground truth block
+    │       - AI article block
+    │       - Strict rules: fix ONLY factual errors, preserve all wording
+    │
+    ├─► LLM call (via LiteLLM)
+    │       - temperature=0.1 for deterministic, precise output
+    │       - Up to 3 retries with exponential backoff on transient errors
+    │       - Fallback: use source article if all retries fail
+    │
+    └─► Save to rectified_articles/article_XXX.txt
+```
+
+### Key Design Decisions
+
+| Decision | Rationale |
+|---|---|
+| Source-aware prompting | Without the ground truth, the LLM has no reliable basis to distinguish errors from correct content |
+| `temperature=0.1` | Reduces creative drift — the model should copy, not compose |
+| Strict prompt rules | Explicitly forbids rephrasing correct content, which is the most common failure mode |
+| Retry + source fallback | Ensures all 104 output files are written even under transient API failures |
+| LiteLLM abstraction | Provider-agnostic — works with Groq, OpenAI-compatible proxies, or any endpoint via env config |
+
+### No External Dependencies Beyond Provided Stack
+
+The solution uses only the libraries in `requirements.txt` (litellm, python-dotenv, requests) and no external APIs, vector databases, or third-party services beyond the provided LLM endpoint.
+
+---
+
 **Good luck! We're excited to see your approach to this challenge.**
 
